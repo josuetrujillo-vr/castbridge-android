@@ -66,7 +66,7 @@ public class Main extends AppCompatActivity {
             label("Cast no disponible. Usa el enlace local.", 16);
         }
         remoteControls();
-        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission("android.permission.POST_NOTIFICATIONS") != 0)
+        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission("android.permission.POST_NOTIFICATIONS") != android.content.pm.PackageManager.PERMISSION_GRANTED)
             requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 3);
     }
 
