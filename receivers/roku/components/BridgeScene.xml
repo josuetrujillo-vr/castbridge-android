@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component name="BridgeScene" extends="Scene">
+    <script type="text/brightscript" uri="pkg:/components/BridgeScene.brs"/>
+    <children>
+        <Poster id="picture" width="1280" height="720" loadDisplayMode="scaleToFit"/>
+        <Video id="player" width="1280" height="720" visible="false"/>
+        <Timer id="refresh" duration="0.35" repeat="true"/>
+    </children>
+</component>
