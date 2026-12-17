@@ -11,7 +11,7 @@ sub prompt()
     m.keyboard = CreateObject("roSGNode", "KeyboardDialog")
     m.keyboard.title = "CastBridge - URL completa"
     m.keyboard.text = "http://"
-    m.keyboard.buttons = ["Video MP4", "Foto", "Pantalla"]
+    m.keyboard.buttons = ["Video MP4", "Foto", "Pantalla", "Pantalla + audio"]
     m.keyboard.observeField("buttonSelected", "playSelection")
     m.top.dialog = m.keyboard
 end sub
@@ -20,10 +20,16 @@ sub playSelection()
     m.url = m.keyboard.text + "/media"
     mode = m.keyboard.buttonSelected
     m.keyboard.close = true
-    if mode = 0 then
+    if mode = 0 or mode = 3 then
         item = CreateObject("roSGNode", "ContentNode")
         item.url = m.url
-        item.streamFormat = "mp4"
+        if mode = 3 then
+            item.url = m.keyboard.text + "/live.m3u8"
+            item.streamFormat = "hls"
+            item.live = true
+        else
+            item.streamFormat = "mp4"
+        end if
         m.player.content = item
         m.player.visible = true
         m.player.setFocus(true)
