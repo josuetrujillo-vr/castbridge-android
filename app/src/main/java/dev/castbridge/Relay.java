@@ -15,6 +15,7 @@ final class Relay extends NanoHTTPD {
     final Source file;
     final long length;
     volatile byte[] frame;
+    LiveStream live;
 
     Relay(String host, Source file, String mime, long length) {
         super(host, 8090);
@@ -40,9 +41,20 @@ final class Relay extends NanoHTTPD {
         if (method != Method.GET && method != Method.HEAD)
             return newFixedLengthResponse(METHOD_NOT_ALLOWED, MIME_PLAINTEXT, "");
         String uri = session.getUri();
+        if (live != null && uri.startsWith(path + "/")) {
+            String name = uri.substring(path.length() + 1);
+            if ("live.m3u8".equals(name)) {
+                String list = live.playlist();
+                return list == null ? newFixedLengthResponse(SERVICE_UNAVAILABLE, MIME_PLAINTEXT, "")
+                    : newFixedLengthResponse(OK, LiveStream.MIME, list);
+            }
+            byte[] segment = live.segment(name);
+            if (segment == null) return newFixedLengthResponse(NOT_FOUND, MIME_PLAINTEXT, "");
+            return newFixedLengthResponse(OK, "video/mp2t", new ByteArrayInputStream(segment), segment.length);
+        }
         if (uri.equals(path)) {
             String url = path + "/media";
-            String player = file == null
+            String player = live != null ? "<video controls autoplay src=\'" + path + "/live.m3u8\'></video>" : file == null
                 ? "<img id='screen'><script>const s=document.getElementById('screen');"
                   + "function refresh(){s.src='" + url + "?t='+Date.now()}"
                   + "s.onload=()=>setTimeout(refresh,100);s.onerror=()=>setTimeout(refresh,900);refresh()</script>"
