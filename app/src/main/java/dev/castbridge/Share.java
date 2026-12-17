@@ -21,6 +21,9 @@ public class Share extends Service {
     static boolean mirroring;
     static Runnable changed;
     private Relay relay;
+    private Playback playback;
+    static boolean live() { return LiveStream.MIME.equals(mime); }
+    static String mediaUrl() { return url + (live() ? "/live.m3u8" : "/media"); }
     private MediaProjection projection;
     private VirtualDisplay display;
     private ImageReader reader;
@@ -41,7 +44,7 @@ public class Share extends Service {
             foreground(mirroring);
             String host = wifiHost();
             if (uri == null) {
-                mime = "image/jpeg";
+                mime = intent.getBooleanExtra("audio", false) ? LiveStream.MIME : "image/jpeg";
                 relay = new Relay(host, null, mime, 0);
                 capture(intent.getParcelableExtra("grant"), relay);
             } else {
@@ -92,7 +95,7 @@ public class Share extends Service {
         else startForeground(1, note);
     }
 
-    private void capture(Intent grant, Relay target) {
+    private void capture(Intent grant, Relay target) throws Exception {
         projection = getSystemService(MediaProjectionManager.class)
             .getMediaProjection(Activity.RESULT_OK, grant);
         projection.registerCallback(new MediaProjection.Callback() {
@@ -100,6 +103,17 @@ public class Share extends Service {
                 if (relay == target) stopSelf();
             }
         }, new Handler(getMainLooper()));
+        if (live() && Build.VERSION.SDK_INT >= 29) {
+            playback = new Playback();
+            target.live = new LiveStream();
+            playback.start(this, projection, target.live, () -> new Handler(getMainLooper()).post(() -> {
+                if (relay == target) {
+                    Toast.makeText(this, "Falló el codificador. Prueba sin audio.", Toast.LENGTH_LONG).show();
+                    stopSelf();
+                }
+            }));
+            return;
+        }
         DisplayMetrics metrics = getResources().getDisplayMetrics();
         float scale = Math.min(1f, 1280f / Math.max(metrics.widthPixels, metrics.heightPixels));
         int w = Math.round(metrics.widthPixels * scale);
@@ -135,6 +149,7 @@ public class Share extends Service {
         mime = null;
         if (relay != null) relay.stop();
         relay = null;
+        if (Build.VERSION.SDK_INT >= 29 && playback != null) playback.close();
         if (display != null) display.release();
         if (projection != null) projection.stop();
         if (reader != null) {

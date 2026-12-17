@@ -16,7 +16,7 @@ import java.util.concurrent.*;
 public class Main extends AppCompatActivity {
     private LinearLayout page;
     private TextView status;
-    private Button file, screen, stop, send;
+    private Button file, screen, sound, stop, send;
     private CastContext cast;
     private final ExecutorService transmitter = Executors.newSingleThreadExecutor();
 
@@ -38,6 +38,14 @@ public class Main extends AppCompatActivity {
         file = button("Elegir foto o video", v -> startActivityForResult(
             new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
                 .setType("*/*").putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"image/*","video/*"}), 1));
+        if (Build.VERSION.SDK_INT >= 29) {
+            label("El audio interno puede incluir otras apps. Android pide permiso de micrófono, pero solo capturamos reproducción permitida.", 15);
+            sound = button("Pantalla con audio interno", v -> {
+                if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED)
+                    projectAudio();
+                else requestPermissions(new String[]{android.Manifest.permission.RECORD_AUDIO}, 4);
+            });
+        } else label("El audio de pantalla requiere Android 10. Los videos conservan su sonido.", 15);
         screen = button("Compartir pantalla sin audio", v -> startActivityForResult(
             getSystemService(MediaProjectionManager.class).createScreenCaptureIntent(), 2));
         status = label("", 18);
@@ -45,7 +53,7 @@ public class Main extends AppCompatActivity {
         stop = button("Detener transmisión", v -> {
             RemoteMediaClient client = client();
             if (client != null && client.getMediaInfo() != null &&
-                    (Share.url + "/media").equals(client.getMediaInfo().getContentId())) client.stop();
+                    Share.mediaUrl().equals(client.getMediaInfo().getContentId())) client.stop();
             stopService(new Intent(this, Share.class));
         });
         label("Google Cast", 23);
@@ -54,8 +62,8 @@ public class Main extends AppCompatActivity {
             MediaRouteButton route = new MediaRouteButton(this);
             CastButtonFactory.setUpMediaRouteButton(this, route);
             page.addView(route);
-            label("Elige el receptor con el icono Cast y envía el archivo.", 15);
-            send = button("Enviar archivo a Cast", v -> sendFile());
+            label("Elige el receptor con el icono Cast y pulsa Enviar a Cast.", 15);
+            send = button("Enviar a Cast", v -> sendFile());
             button("Pausa / reproducir", v -> {
                 RemoteMediaClient client = client();
                 if (client == null) message("Conecta un receptor Cast");
@@ -75,14 +83,27 @@ public class Main extends AppCompatActivity {
         return session == null ? null : session.getRemoteMediaClient();
     }
 
+    private void projectAudio() {
+        startActivityForResult(getSystemService(MediaProjectionManager.class).createScreenCaptureIntent(), 5);
+    }
+
+    @Override public void onRequestPermissionsResult(int request, String[] permissions, int[] results) {
+        super.onRequestPermissionsResult(request, permissions, results);
+        if (request == 4) {
+            if (results.length > 0 && results[0] == android.content.pm.PackageManager.PERMISSION_GRANTED)
+                projectAudio();
+            else message("Puedes compartir sin audio");
+        }
+    }
+
     private void sendFile() {
         RemoteMediaClient client = client();
         if (client == null) {
             message("Conecta un receptor Cast en esta red");
             return;
         }
-        MediaInfo info = new MediaInfo.Builder(Share.url + "/media").setContentType(Share.mime)
-            .setStreamType(MediaInfo.STREAM_TYPE_BUFFERED).build();
+        MediaInfo info = new MediaInfo.Builder(Share.mediaUrl()).setContentType(Share.mime)
+            .setStreamType(Share.live() ? MediaInfo.STREAM_TYPE_LIVE : MediaInfo.STREAM_TYPE_BUFFERED).build();
         client.load(new MediaLoadRequestData.Builder().setMediaInfo(info).setAutoplay(true).build())
             .setResultCallback(result -> {
                 if (!result.getStatus().isSuccess()) message("Cast no pudo abrir el archivo. Revisa la red y el formato.");
@@ -123,7 +144,7 @@ public class Main extends AppCompatActivity {
         if (result != RESULT_OK || data == null) return;
         Intent service = new Intent(this, Share.class);
         if (request == 1 && data.getData() != null) service.setData(data.getData());
-        else if (request == 2) service.putExtra("grant", data);
+        else if (request == 2 || request == 5) service.putExtra("grant", data).putExtra("audio", request == 5);
         else return;
         startForegroundService(service);
     }
@@ -132,8 +153,13 @@ public class Main extends AppCompatActivity {
         boolean active = Share.url != null;
         file.setEnabled(!active);
         screen.setEnabled(!active);
+        if (sound != null) sound.setEnabled(!active);
         stop.setEnabled(active);
-        if (send != null) send.setEnabled(active && !Share.mirroring);
+        if (send != null) send.setEnabled(active && (!Share.mirroring || Share.live()));
+        if (active && Share.live()) {
+            status.setText("Espera 6 segundos y envía a Cast o usa Pantalla + audio en Roku\n" + Share.url);
+            return;
+        }
         status.setText(active ? "Abre en el navegador de la TV\n" + Share.url : "Sin transmisión");
     }
 

@@ -79,6 +79,8 @@ final class LiveStream {
     }
 
     private void pes(int pid, long us, byte[] frame) {
+        if (out.size() > 4 * 1024 * 1024)
+            throw new IllegalStateException("No se recibió un cuadro clave a tiempo");
         long clock = us * 9 / 100;
         long pts = clock + 45000;
         int length = pid == 257 ? 0 : frame.length + 8;
