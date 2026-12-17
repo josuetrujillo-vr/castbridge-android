@@ -53,6 +53,27 @@ public class BridgeTest {
         assertEquals("frame", body(get(path, null)));
     }
 
+    @Test public void livePlaylistRotatesAndServesTransportPackets() throws Exception {
+        relay = new Relay("127.0.0.1", null, LiveStream.MIME, 0);
+        relay.live = new LiveStream();
+        relay.start();
+        String path = relay.path + "/";
+        assertEquals(503, get(path + "live.m3u8", null).getResponseCode());
+        for (int i = 0; i <= 8; i++) {
+            relay.live.video(i * 2000000L, true, new byte[0], new byte[400]);
+            relay.live.audio(i * 2000000L, new byte[100]);
+        }
+        String list = body(get(path + "live.m3u8", null));
+        assertTrue(list.contains("#EXT-X-MEDIA-SEQUENCE:1"));
+        assertTrue(list.endsWith("7.ts\n"));
+        assertEquals(404, get(path + "0.ts", null).getResponseCode());
+        HttpURLConnection ts = get(path + "7.ts", null);
+        assertEquals("video/mp2t", ts.getContentType());
+        byte[] packets = ts.getInputStream().readAllBytes();
+        assertEquals(0, packets.length % 188);
+        for (int i = 0; i < packets.length; i += 188) assertEquals(71, packets[i]);
+    }
+
     @Test public void powerFramesUseExpectedBitOrder() {
         for (Remote profile : Remote.values()) {
             int[] pattern = profile.pattern(Remote.Key.POWER);
