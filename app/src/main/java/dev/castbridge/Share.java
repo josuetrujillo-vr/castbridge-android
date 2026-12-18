@@ -20,6 +20,7 @@ public class Share extends Service {
     static String url, mime;
     static boolean mirroring;
     static Runnable changed;
+    static CastOutput output;
     private Relay relay;
     private static LiveStream stream;
     static boolean ready() { return !live() || (stream != null && stream.playlist() != null); }
@@ -53,10 +54,10 @@ public class Share extends Service {
                 ContentResolver resolver = getContentResolver();
                 mime = resolver.getType(uri);
                 if (!Arrays.asList("image/jpeg","image/png","image/webp","video/mp4","video/webm").contains(mime))
-                    throw new IOException("Elige JPEG, PNG, WebP, MP4 o WebM");
+                    throw new ShareError("Elige JPEG, PNG, WebP, MP4 o WebM");
                 try (AssetFileDescriptor descriptor = resolver.openAssetFileDescriptor(uri, "r")) {
                     if (descriptor == null || descriptor.getLength() <= 0)
-                        throw new IOException("Descarga primero el archivo al teléfono");
+                        throw new ShareError("Descarga primero el archivo al teléfono");
                     relay = new Relay(host, () -> resolver.openInputStream(uri), mime, descriptor.getLength());
                 }
             }
@@ -64,10 +65,16 @@ public class Share extends Service {
             url = "http://" + host + ":8090" + relay.path;
             if (changed != null) changed.run();
         } catch (Exception e) {
-            Toast.makeText(this, "No se pudo compartir. " + e.getMessage(), Toast.LENGTH_LONG).show();
+            String reason = e instanceof ShareError ? e.getMessage()
+                : "No se pudo compartir. Revisa los permisos y la conexión Wi-Fi.";
+            Toast.makeText(this, reason, Toast.LENGTH_LONG).show();
             stopSelf();
         }
         return START_NOT_STICKY;
+    }
+
+    private static class ShareError extends IOException {
+        ShareError(String reason) { super(reason); }
     }
 
     static String wifiHost(Context context) throws IOException {
@@ -79,7 +86,7 @@ public class Share extends Service {
             for (LinkAddress address : link.getLinkAddresses())
                 if (address.getAddress() instanceof Inet4Address)
                     return address.getAddress().getHostAddress();
-        throw new IOException("Conecta el teléfono a Wi-Fi con IPv4");
+        throw new ShareError("Conecta el teléfono a Wi-Fi con IPv4");
     }
 
     private void foreground(boolean screen) {
@@ -147,6 +154,13 @@ public class Share extends Service {
     }
 
     @Override public void onDestroy() {
+        CastOutput ending = output;
+        output = null;
+        try {
+            if (ending != null) ending.stop();
+        } catch (RuntimeException e) {
+            Toast.makeText(this, "Revisa la TV. No se pudo confirmar el cierre de Cast.", Toast.LENGTH_LONG).show();
+        }
         stream = null;
         url = null;
         mime = null;

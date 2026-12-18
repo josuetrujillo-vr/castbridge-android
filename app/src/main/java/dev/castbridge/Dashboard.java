@@ -1,6 +1,5 @@
 package dev.castbridge;
 
-import android.content.Context;
 import android.content.res.ColorStateList;
 import android.graphics.drawable.*;
 import android.view.*;
@@ -13,7 +12,7 @@ final class Dashboard extends LinearLayout {
         MINT = 0xff62ebd0, SLATE = 0xff506481, WHITE = 0xffffffff, RED = 0xffb02642;
     final LinearLayout home, remote, choices, session, castPanel, volume, playback, seek;
     final TextView heading, hint, link, stop, send, play, mute, receiver, connect, network;
-    final TextView transmitTab, remoteTab;
+    final TextView transmitTab, remoteTab, stopRemote, wifiSettings;
     final ScrollView scroll;
 
     Dashboard(Main activity) {
@@ -48,6 +47,9 @@ final class Dashboard extends LinearLayout {
         top(hint, 6);
         icon(hero, R.drawable.scene, getResources().getConfiguration().screenWidthDp < 360 ? 90 : 126);
 
+        wifiSettings = button(home, "Abrir ajustes de Wi-Fi", BLUE, WHITE, v ->
+            activity.startActivity(new android.content.Intent(android.provider.Settings.ACTION_WIFI_SETTINGS)));
+        top(wifiSettings, 10);
         choices = column(home, 20);
         text(choices, "¿Qué quieres compartir?", 21, INK, true);
         action(choices, R.drawable.gallery, "Elegir foto o video",
@@ -72,6 +74,8 @@ final class Dashboard extends LinearLayout {
 
         remote = column(body, 0);
         text(remote, "Mando a distancia", 24, INK, true);
+        stopRemote = button(remote, "Detener transmisión", RED, WHITE, v -> activity.stopSharing());
+        top(stopRemote, 12);
         castPanel = panel(remote);
         text(castPanel, "Google Cast", 19, INK, true);
         receiver = text(castPanel, "", 15, SLATE, false);
@@ -171,7 +175,7 @@ final class Dashboard extends LinearLayout {
         view.setText(title);
         view.setTextColor(color);
         view.setTextSize(size);
-        view.setTypeface(android.graphics.Typeface.create(bold ? "sans-serif-medium" : "sans-serif", 0));
+        view.setTypeface(android.graphics.Typeface.create(bold ? "sans-serif-medium" : "sans-serif", android.graphics.Typeface.NORMAL));
         view.setIncludeFontPadding(false);
         parent.addView(view, parent.getOrientation() == HORIZONTAL ? WRAP_CONTENT : MATCH_PARENT, WRAP_CONTENT);
         return view;

@@ -31,6 +31,12 @@ public class Main extends AppCompatActivity {
         }
     };
 
+    @Override protected void attachBaseContext(Context base) {
+        android.content.res.Configuration config = new android.content.res.Configuration(base.getResources().getConfiguration());
+        config.setLocale(java.util.Locale.forLanguageTag("es-MX"));
+        super.attachBaseContext(base.createConfigurationContext(config));
+    }
+
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
         ui = new Dashboard(this);
@@ -136,8 +142,6 @@ public class Main extends AppCompatActivity {
     }
 
     void stopSharing() {
-        RemoteMediaClient client = ownClient();
-        if (client != null) client.stop();
         stopService(new Intent(this, Share.class));
     }
 
@@ -150,8 +154,11 @@ public class Main extends AppCompatActivity {
         }
         MediaInfo info = new MediaInfo.Builder(Share.mediaUrl()).setContentType(Share.mime)
             .setStreamType(Share.live() ? MediaInfo.STREAM_TYPE_LIVE : MediaInfo.STREAM_TYPE_BUFFERED).build();
+        CastOutput output = new CastOutput(cast.getSessionManager(), current, Share.mediaUrl());
+        Share.output = output;
         current.getRemoteMediaClient().load(new MediaLoadRequestData.Builder().setMediaInfo(info).setAutoplay(true).build())
             .setResultCallback(result -> {
+                if (Share.output != output) return;
                 if (!result.getStatus().isSuccess()) message("Cast no pudo abrir el contenido. Revisa la red y el formato.");
                 else message("Enviado. Abre Mando para controlar la TV.");
                 refresh();
@@ -240,10 +247,12 @@ public class Main extends AppCompatActivity {
         RemoteMediaClient client = ownClient();
         boolean playing = client != null && (client.isPlaying() || client.isPaused() || client.isBuffering());
         if (active != (ui.session.getVisibility() == VISIBLE) && ui.home.isShown()) ui.scroll.scrollTo(0, 0);
+        ui.wifiSettings.setVisibility(wifi ? GONE : VISIBLE);
+        ui.stopRemote.setVisibility(active ? VISIBLE : GONE);
         ui.choices.setVisibility(active ? GONE : VISIBLE);
         ui.session.setVisibility(active ? VISIBLE : GONE);
         ui.network.setText(!wifi ? "Sin Wi-Fi" : connected ? "Cast · " + device : "Wi-Fi conectado");
-        ui.heading.setText(!wifi ? "Conecta el teléfono" : !active ? "Lleva tu contenido a la TV" :
+        ui.heading.setText(!wifi ? (active ? "Se perdió la red" : "Conecta el teléfono") : !active ? "Lleva tu contenido a la TV" :
             !ready ? "Preparando audio…" : playing ? "En la TV" : Share.mirroring ? "Pantalla compartida" : "Archivo listo");
         ui.hint.setText(!wifi ? "Usa la misma red Wi-Fi que tu TV." : !active ?
             (connected ? "Elige qué enviar a " + device + "." : "Usa la misma red Wi-Fi en ambos dispositivos.") :
