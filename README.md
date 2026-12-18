@@ -4,13 +4,19 @@ Prototipo Android 8+ en español. Sin cuentas de CastBridge, publicidad, backend
 
 ## Uso en casa con Hisense y Roku Stick
 
-En Android 10+ elige **Pantalla con audio interno**, autoriza el permiso de audio y luego la proyección. La app usa AudioPlaybackCapture, sin activar el micrófono físico. Algunas apps impiden la captura. El sonido permitido de otras apps del mismo perfil también puede transmitirse. Prueba con un MP4 local que tenga sonido. Comprueba la sincronización y detén la sesión desde la notificación.
+En Android 10+ elige **Compartir pantalla** y **Con audio**, autoriza el permiso de audio y luego la proyección. La app usa AudioPlaybackCapture, sin activar el micrófono físico. Algunas apps impiden la captura. El sonido permitido de otras apps del mismo perfil también puede transmitirse. Prueba con un MP4 local que tenga sonido. Comprueba la sincronización y detén la sesión desde la notificación.
 
 Playback.java codifica H.264 y AAC estéreo a 48 kHz. LiveStream.java publica segmentos MPEG-TS en memoria y una lista HLS en /live.m3u8. Hay varios segundos de retardo. Espera unos seis segundos tras iniciar la captura.
 
-- Hisense con Google Cast disponible. Selecciona la TV con el icono Cast y pulsa Enviar a Cast.
+- Hisense con Google Cast disponible. Pulsa **Conectar TV**, selecciona el receptor, elige el contenido y pulsa **Enviar a** con el nombre de tu TV.
 - Roku Stick. Instala el receptor actualizado como se indica abajo, escribe la URL base que muestra el móvil y elige Pantalla + audio.
 - Android 8 y 9. Usa pantalla sin audio o envía el archivo directamente para conservar su sonido. Para seguir usando el móvil en privado elige el archivo.
+
+## Controles y cierre
+
+- En **Transmitir** elige un archivo o comparte la pantalla. La pantalla sin audio usa el enlace local. Para Google Cast con audio espera a que aparezca el botón de envío habilitado.
+- En **Mando** se muestran volumen y silencio cuando hay una sesión de Google Cast conectada. Los controles de video corresponden al contenido enviado desde CastBridge. Los perfiles infrarrojos requieren un emisor compatible.
+- Prueba **Detener transmisión** por separado desde Transmitir, Mando y la notificación. Comprueba que el video se detenga en la TV y la sesión de Cast se cierre sin otro toque. Repite durante la carga y con la app en segundo plano. Si otra persona cambió el contenido del receptor, su reproducción debe continuar.
 
 ## Arquitectura
 
@@ -31,13 +37,13 @@ adb devices
 adb install -r .\app\build\outputs\apk\debug\app-debug.apk
 ~~~
 
-Activa la depuración USB y acepta el equipo en el teléfono. Si adb no está en PATH usa el ejecutable de platform-tools. El APK debug es para pruebas. Las pruebas JVM ejercitan HTTP en el puerto local 8090 y tramas IR. No usan hardware.
+Activa la depuración USB y acepta el equipo en el teléfono. Si adb no está en PATH usa el ejecutable de platform-tools. El APK debug es para pruebas. Las pruebas JVM ejercitan HTTP en el puerto local 8090, tramas IR, la interfaz en Android simulado y el cierre con un receptor simulado. No usan hardware.
 
 ## Prueba manual
 
 1. Conecta TV y móvil a la misma LAN. Abre CastBridge y permite las notificaciones. Selecciona un JPEG local y copia la URL completa, sin barra final, al navegador de otro equipo. Comprueba la foto y pulsa Detener. La URL anterior debe quedar inaccesible.
 2. Elige un MP4 H.264/AAC local y prueba reproducción, audio y búsqueda. Ve a Inicio y abre otra aplicación. Debe continuar el video sin mostrar la otra aplicación. Repite con la pantalla bloqueada y revisa el ahorro de batería del fabricante.
-3. En Android TV con Google Cast y móvil con Play Services, selecciona el receptor por el icono Cast, pulsa Enviar archivo y prueba pausa y reanudación. Repite con una foto y verifica si la admite el receptor. En Fire TV con Silk prueba el enlace en el navegador. Puede ser necesario pulsar reproducir. No hay integración Matter Casting.
+3. En Android TV con Google Cast y móvil con Play Services, pulsa **Conectar TV**, selecciona el receptor y envía el archivo. En **Mando** prueba pausa, reanudación, saltos de 10 segundos, volumen y silencio. Repite con una foto y verifica si la admite el receptor. En Fire TV con Silk prueba el enlace en el navegador. Puede ser necesario pulsar reproducir. No hay integración Matter Casting.
 4. Detén el archivo e inicia Compartir pantalla. Prueba cancelar y vuelve a iniciar. Autoriza la proyección y abre la nueva URL en el visor web. Cambia de app y comprueba la actualización de imagen. Detén desde la notificación o Android. Las ventanas protegidas pueden quedar negras. El receptor estándar Cast no ejecuta el visor de pantalla.
 5. En equipos con IR apunta hacia el TV, selecciona marca y comprueba volumen antes de encendido. Sin IR debe aparecer el aviso y quedar disponible el control de reproducción de Cast. No hay control universal de la TV por red.
 6. Registra modelo y versión de ambos equipos, códec, red, resultado y errores sin compartir URLs activas. Comprueba también pérdida de red y reinicio de sesión.
