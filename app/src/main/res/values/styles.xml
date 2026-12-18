@@ -1,0 +1,9 @@
+<resources>
+    <style name="CastBridgeTheme" parent="Theme.AppCompat.Light.NoActionBar">
+        <item name="colorAccent">#244EDB</item>
+        <item name="android:windowBackground">#F2F6FC</item>
+        <item name="android:statusBarColor">#F2F6FC</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:navigationBarColor">#102849</item>
+    </style>
+</resources>

@@ -6,137 +6,101 @@ import android.media.projection.MediaProjectionManager;
 import android.os.*;
 import android.view.*;
 import android.widget.*;
+import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.mediarouter.app.MediaRouteButton;
 import com.google.android.gms.cast.*;
 import com.google.android.gms.cast.framework.*;
 import com.google.android.gms.cast.framework.media.RemoteMediaClient;
+import java.io.IOException;
 import java.util.concurrent.*;
 
+import static android.view.View.*;
+import static dev.castbridge.Dashboard.*;
+
 public class Main extends AppCompatActivity {
-    private LinearLayout page;
-    private TextView status;
-    private Button file, screen, sound, stop, send;
+    Dashboard ui;
+    private MediaRouteButton route;
     private CastContext cast;
     private final ExecutorService transmitter = Executors.newSingleThreadExecutor();
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private final Runnable update = new Runnable() {
+        @Override public void run() {
+            refresh();
+            handler.postDelayed(this, 1500);
+        }
+    };
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
-        ScrollView scroll = new ScrollView(this);
-        page = new LinearLayout(this);
-        page.setOrientation(LinearLayout.VERTICAL);
-        int pad = Math.round(20 * getResources().getDisplayMetrics().density);
-        page.setPadding(pad, pad, pad, pad);
-        scroll.addView(page);
-        setContentView(scroll);
-        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(scroll, (view, insets) -> {
-            view.setPadding(0, insets.getSystemWindowInsetTop(), 0, insets.getSystemWindowInsetBottom());
+        ui = new Dashboard(this);
+        setContentView(ui);
+        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(ui, (view, insets) -> {
+            androidx.core.graphics.Insets bars = insets.getInsets(
+                androidx.core.view.WindowInsetsCompat.Type.systemBars() |
+                androidx.core.view.WindowInsetsCompat.Type.displayCutout());
+            view.setPadding(bars.left, bars.top, bars.right, bars.bottom);
             return insets;
         });
-        label("CastBridge", 30);
-        label("Usa una red Wi-Fi de confianza. Quien conozca el enlace podrá ver el contenido sin cifrar hasta que detengas la sesión.", 16);
-        file = button("Elegir foto o video", v -> startActivityForResult(
-            new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
-                .setType("*/*").putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"image/*","video/*"}), 1));
-        if (Build.VERSION.SDK_INT >= 29) {
-            label("El audio interno puede incluir otras apps. Android pide permiso de micrófono, pero solo capturamos reproducción permitida.", 15);
-            sound = button("Pantalla con audio interno", v -> {
-                if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED)
-                    projectAudio();
-                else requestPermissions(new String[]{android.Manifest.permission.RECORD_AUDIO}, 4);
-            });
-        } else label("El audio de pantalla requiere Android 10. Los videos conservan su sonido.", 15);
-        screen = button("Compartir pantalla sin audio", v -> startActivityForResult(
-            getSystemService(MediaProjectionManager.class).createScreenCaptureIntent(), 2));
-        status = label("", 18);
-        status.setTextIsSelectable(true);
-        stop = button("Detener transmisión", v -> {
-            RemoteMediaClient client = client();
-            if (client != null && client.getMediaInfo() != null &&
-                    Share.mediaUrl().equals(client.getMediaInfo().getContentId())) client.stop();
-            stopService(new Intent(this, Share.class));
-        });
-        label("Google Cast", 23);
         try {
             cast = CastContext.getSharedInstance(this);
-            MediaRouteButton route = new MediaRouteButton(this);
+            route = new MediaRouteButton(this);
             CastButtonFactory.setUpMediaRouteButton(this, route);
-            page.addView(route);
-            label("Elige el receptor con el icono Cast y pulsa Enviar a Cast.", 15);
-            send = button("Enviar a Cast", v -> sendFile());
-            button("Pausa / reproducir", v -> {
-                RemoteMediaClient client = client();
-                if (client == null) message("Conecta un receptor Cast");
-                else if (client.isPlaying()) client.pause();
-                else client.play();
-            });
+            // The labeled header button opens the standard chooser through this attached route.
+            ui.addView(route, 0, 0);
         } catch (RuntimeException e) {
-            label("Cast no disponible. Usa el enlace local.", 16);
+            cast = null;
+            ui.connect.setVisibility(GONE);
         }
         remoteControls();
+        if (state != null) ui.showRemote(state.getBoolean("remote"));
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission("android.permission.POST_NOTIFICATIONS") != android.content.pm.PackageManager.PERMISSION_GRANTED)
             requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 3);
     }
 
-    private RemoteMediaClient client() {
-        CastSession session = cast == null ? null : cast.getSessionManager().getCurrentCastSession();
-        return session == null ? null : session.getRemoteMediaClient();
+    @Override protected void onSaveInstanceState(Bundle out) {
+        super.onSaveInstanceState(out);
+        out.putBoolean("remote", ui.remoteTab.isSelected());
     }
 
-    private void projectAudio() {
-        startActivityForResult(getSystemService(MediaProjectionManager.class).createScreenCaptureIntent(), 5);
+    void connect() {
+        if (cast == null || !route.performClick())
+            message("No se encontró una TV con Google Cast. Revisa la red Wi-Fi o usa el enlace.");
+    }
+
+    void pick() {
+        startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+            .setType("*/*").putExtra(Intent.EXTRA_MIME_TYPES, new String[]{
+                "image/jpeg","image/png","image/webp","video/mp4","video/webm"}), 1);
+    }
+
+    void screen() {
+        if (Build.VERSION.SDK_INT < 29) {
+            project(false);
+            return;
+        }
+        new AlertDialog.Builder(this).setTitle("Compartir pantalla")
+            .setMessage("El audio interno puede incluir otras apps. Android pide permiso de micrófono, pero solo se captura la reproducción permitida. Con audio hay unos segundos de retraso.")
+            .setPositiveButton("Con audio", (dialog, which) -> {
+                if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED)
+                    project(true);
+                else requestPermissions(new String[]{android.Manifest.permission.RECORD_AUDIO}, 4);
+            })
+            .setNegativeButton("Sin audio", (dialog, which) -> project(false))
+            .setNeutralButton("Cancelar", null).show();
+    }
+
+    private void project(boolean audio) {
+        startActivityForResult(getSystemService(MediaProjectionManager.class).createScreenCaptureIntent(), audio ? 5 : 2);
     }
 
     @Override public void onRequestPermissionsResult(int request, String[] permissions, int[] results) {
         super.onRequestPermissionsResult(request, permissions, results);
         if (request == 4) {
             if (results.length > 0 && results[0] == android.content.pm.PackageManager.PERMISSION_GRANTED)
-                projectAudio();
+                project(true);
             else message("Puedes compartir sin audio");
         }
-    }
-
-    private void sendFile() {
-        RemoteMediaClient client = client();
-        if (client == null) {
-            message("Conecta un receptor Cast en esta red");
-            return;
-        }
-        MediaInfo info = new MediaInfo.Builder(Share.mediaUrl()).setContentType(Share.mime)
-            .setStreamType(Share.live() ? MediaInfo.STREAM_TYPE_LIVE : MediaInfo.STREAM_TYPE_BUFFERED).build();
-        client.load(new MediaLoadRequestData.Builder().setMediaInfo(info).setAutoplay(true).build())
-            .setResultCallback(result -> {
-                if (!result.getStatus().isSuccess()) message("Cast no pudo abrir el archivo. Revisa la red y el formato.");
-            });
-    }
-
-    private void remoteControls() {
-        label("Control infrarrojo", 23);
-        ConsumerIrManager ir = getSystemService(ConsumerIrManager.class);
-        if (ir == null || !ir.hasIrEmitter()) {
-            label("Sin emisor IR. Puedes controlar la reproducción por Cast.", 16);
-            return;
-        }
-        ConsumerIrManager.CarrierFrequencyRange[] ranges = ir.getCarrierFrequencies();
-        if (ranges != null && java.util.Arrays.stream(ranges).noneMatch(
-                r -> r.getMinFrequency() <= 38000 && r.getMaxFrequency() >= 38000)) {
-            label("El emisor no admite 38 kHz.", 16);
-            return;
-        }
-        Spinner profile = new Spinner(this);
-        profile.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, Remote.values()));
-        page.addView(profile);
-        String[] labels = {"Encendido", "Volumen +", "Volumen −", "Silencio", "Canal +", "Canal −"};
-        for (Remote.Key key : Remote.Key.values()) button(labels[key.ordinal()], v -> {
-            Remote selected = (Remote) profile.getSelectedItem();
-            transmitter.execute(() -> {
-                try {
-                    ir.transmit(38000, selected.pattern(key));
-                } catch (RuntimeException e) {
-                    runOnUiThread(() -> message("Error al emitir por infrarrojo"));
-                }
-            });
-        });
     }
 
     @Override protected void onActivityResult(int request, int result, Intent data) {
@@ -149,27 +113,171 @@ public class Main extends AppCompatActivity {
         startForegroundService(service);
     }
 
-    private void refresh() {
-        boolean active = Share.url != null;
-        file.setEnabled(!active);
-        screen.setEnabled(!active);
-        if (sound != null) sound.setEnabled(!active);
-        stop.setEnabled(active);
-        if (send != null) send.setEnabled(active && (!Share.mirroring || Share.live()));
-        if (active && Share.live()) {
-            status.setText("Espera 6 segundos y envía a Cast o usa Pantalla + audio en Roku\n" + Share.url);
+    void copyLink() {
+        if (Share.url == null) return;
+        ClipData data = ClipData.newPlainText("CastBridge", Share.url);
+        PersistableBundle extras = new PersistableBundle();
+        extras.putBoolean("android.content.extra.IS_SENSITIVE", true);
+        data.getDescription().setExtras(extras);
+        getSystemService(ClipboardManager.class).setPrimaryClip(data);
+        if (Build.VERSION.SDK_INT < 33) message("Enlace copiado");
+    }
+
+    private CastSession session() {
+        CastSession current = cast == null ? null : cast.getSessionManager().getCurrentCastSession();
+        return current != null && current.isConnected() ? current : null;
+    }
+
+    private RemoteMediaClient ownClient() {
+        CastSession current = session();
+        RemoteMediaClient client = current == null ? null : current.getRemoteMediaClient();
+        if (Share.url == null || client == null || client.getMediaInfo() == null) return null;
+        return Share.mediaUrl().equals(client.getMediaInfo().getContentId()) ? client : null;
+    }
+
+    void stopSharing() {
+        RemoteMediaClient client = ownClient();
+        if (client != null) client.stop();
+        stopService(new Intent(this, Share.class));
+    }
+
+    void sendFile() {
+        if (Share.url == null || !Share.ready() || (Share.mirroring && !Share.live())) return;
+        CastSession current = session();
+        if (current == null || current.getRemoteMediaClient() == null) {
+            connect();
             return;
         }
-        status.setText(active ? "Abre en el navegador de la TV\n" + Share.url : "Sin transmisión");
+        MediaInfo info = new MediaInfo.Builder(Share.mediaUrl()).setContentType(Share.mime)
+            .setStreamType(Share.live() ? MediaInfo.STREAM_TYPE_LIVE : MediaInfo.STREAM_TYPE_BUFFERED).build();
+        current.getRemoteMediaClient().load(new MediaLoadRequestData.Builder().setMediaInfo(info).setAutoplay(true).build())
+            .setResultCallback(result -> {
+                if (!result.getStatus().isSuccess()) message("Cast no pudo abrir el contenido. Revisa la red y el formato.");
+                else message("Enviado. Abre Mando para controlar la TV.");
+                refresh();
+            });
+    }
+
+    void togglePlay() {
+        RemoteMediaClient client = ownClient();
+        if (client == null) return;
+        (client.isPlaying() ? client.pause() : client.play()).setResultCallback(result -> {
+            if (!result.getStatus().isSuccess()) message("La TV no cambió la reproducción");
+            refresh();
+        });
+    }
+
+    void skip(long delta) {
+        RemoteMediaClient client = ownClient();
+        if (client == null || Share.live() || client.getStreamDuration() <= 0) return;
+        long target = Math.max(0, Math.min(client.getStreamDuration(), client.getApproximateStreamPosition() + delta));
+        client.seek(target).setResultCallback(result -> {
+            if (!result.getStatus().isSuccess()) message("No se pudo cambiar la posición");
+        });
+    }
+
+    void volume(double delta) {
+        CastSession current = session();
+        if (current == null) return;
+        try {
+            if (delta == 0) current.setMute(!current.isMute());
+            else if (Double.isFinite(current.getVolume()))
+                current.setVolume(Math.max(0, Math.min(1, current.getVolume() + delta)));
+            else message("La TV no informa el volumen");
+        } catch (IOException | IllegalStateException e) {
+            message("No se pudo ajustar el volumen de la TV");
+        }
+    }
+
+    private void remoteControls() {
+        LinearLayout panel = ui.panel(ui.remote);
+        ui.text(panel, "Infrarrojos", 19, INK, true);
+        ConsumerIrManager ir = getSystemService(ConsumerIrManager.class);
+        if (ir == null || !ir.hasIrEmitter()) {
+            ui.text(panel, "Este teléfono no tiene emisor infrarrojo. Los botones de canal y encendido requieren ese emisor.", 15, SLATE, false);
+            return;
+        }
+        ConsumerIrManager.CarrierFrequencyRange[] ranges = ir.getCarrierFrequencies();
+        if (ranges != null && java.util.Arrays.stream(ranges).noneMatch(
+                r -> r.getMinFrequency() <= 38000 && r.getMaxFrequency() >= 38000)) {
+            ui.text(panel, "El emisor no admite 38 kHz.", 15, SLATE, false);
+            return;
+        }
+        ui.text(panel, "Elige la marca y apunta el teléfono a la TV.", 15, SLATE, false);
+        Spinner profile = new Spinner(this);
+        profile.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, Remote.values()));
+        profile.setMinimumHeight(ui.dp(48));
+        panel.addView(profile);
+        TextView feedback = ui.text(panel, "", 14, SLATE, false);
+        feedback.setAccessibilityLiveRegion(ACCESSIBILITY_LIVE_REGION_POLITE);
+        String[] labels = {"Encendido", "Volumen +", "Volumen −", "Silencio", "Canal +", "Canal −"};
+        java.util.function.Function<Remote.Key, OnClickListener> press = key -> v -> {
+            Remote selected = (Remote) profile.getSelectedItem();
+            transmitter.execute(() -> {
+                try {
+                    ir.transmit(38000, selected.pattern(key));
+                    runOnUiThread(() -> feedback.setText("Señal enviada · " + labels[key.ordinal()]));
+                } catch (RuntimeException e) {
+                    runOnUiThread(() -> feedback.setText("Error al emitir por infrarrojo"));
+                }
+            });
+        };
+        ui.pair(ui.row(panel, 8), labels[0], press.apply(Remote.Key.POWER), labels[3], press.apply(Remote.Key.MUTE));
+        ui.pair(ui.row(panel, 8), labels[2], press.apply(Remote.Key.QUIETER), labels[1], press.apply(Remote.Key.LOUDER));
+        ui.pair(ui.row(panel, 8), labels[5], press.apply(Remote.Key.PREVIOUS), labels[4], press.apply(Remote.Key.NEXT));
+    }
+
+    private void refresh() {
+        boolean active = Share.url != null;
+        boolean wifi;
+        try { Share.wifiHost(this); wifi = true; }
+        catch (IOException e) { wifi = false; }
+        CastSession current = session();
+        boolean connected = current != null;
+        String device = connected && current.getCastDevice() != null ? current.getCastDevice().getFriendlyName() : "TV";
+        boolean localOnly = active && Share.mirroring && !Share.live();
+        boolean ready = Share.ready();
+        RemoteMediaClient client = ownClient();
+        boolean playing = client != null && (client.isPlaying() || client.isPaused() || client.isBuffering());
+        if (active != (ui.session.getVisibility() == VISIBLE) && ui.home.isShown()) ui.scroll.scrollTo(0, 0);
+        ui.choices.setVisibility(active ? GONE : VISIBLE);
+        ui.session.setVisibility(active ? VISIBLE : GONE);
+        ui.network.setText(!wifi ? "Sin Wi-Fi" : connected ? "Cast · " + device : "Wi-Fi conectado");
+        ui.heading.setText(!wifi ? "Conecta el teléfono" : !active ? "Lleva tu contenido a la TV" :
+            !ready ? "Preparando audio…" : playing ? "En la TV" : Share.mirroring ? "Pantalla compartida" : "Archivo listo");
+        ui.hint.setText(!wifi ? "Usa la misma red Wi-Fi que tu TV." : !active ?
+            (connected ? "Elige qué enviar a " + device + "." : "Usa la misma red Wi-Fi en ambos dispositivos.") :
+            localOnly ? "Sin audio, usa el enlace en la TV." : !ready ? "Espera unos segundos antes de enviar." :
+            playing ? "Abre Mando para controlar la TV." : cast == null ? "Abre el enlace en la TV." :
+            "Envía por Google Cast o usa el enlace de abajo.");
+        if (active && !Share.url.contentEquals(ui.link.getText())) ui.link.setText(Share.url);
+        if (!active) ui.link.setText("");
+        ui.connect.setText(connected ? "Gestionar TV" : "Conectar TV");
+        ui.send.setVisibility(cast != null && active && !localOnly && !playing ? VISIBLE : GONE);
+        ui.send.setEnabled(ready);
+        ui.send.setAlpha(ready ? 1 : .55f);
+        ui.send.setText(!ready ? "Preparando transmisión…" : connected ? "Enviar a " + device : "Elegir TV con Google Cast");
+        ui.volume.setVisibility(connected ? VISIBLE : GONE);
+        ui.playback.setVisibility(playing && !Share.mime.startsWith("image/") ? VISIBLE : GONE);
+        ui.play.setText(playing && client.isPlaying() ? "Pausar" : "Reproducir");
+        ui.seek.setVisibility(playing && !Share.live() && client.getStreamDuration() > 0 ? VISIBLE : GONE);
+        if (connected) {
+            double volume = current.getVolume();
+            ui.mute.setText(current.isMute() ? "Activar sonido" : "Silenciar");
+            ui.receiver.setText(device + (current.isMute() ? " · Sin sonido" : Double.isFinite(volume) ?
+                " · Volumen " + Math.round(volume * 100) + " %" : ""));
+        } else ui.receiver.setText(cast == null ? "Google Cast no está disponible en este teléfono." :
+            "Pulsa «Conectar TV» arriba para ajustar el volumen. Envía un video para controlar la reproducción.");
     }
 
     @Override protected void onStart() {
         super.onStart();
         Share.changed = this::refresh;
-        refresh();
+        update.run();
     }
 
     @Override protected void onStop() {
+        handler.removeCallbacks(update);
         Share.changed = null;
         super.onStop();
     }
@@ -177,23 +285,6 @@ public class Main extends AppCompatActivity {
     @Override protected void onDestroy() {
         transmitter.shutdown();
         super.onDestroy();
-    }
-
-    private TextView label(String value, int size) {
-        TextView text = new TextView(this);
-        text.setText(value);
-        text.setTextSize(size);
-        text.setPadding(0, 18, 0, 18);
-        page.addView(text);
-        return text;
-    }
-
-    private Button button(String value, View.OnClickListener click) {
-        Button button = new Button(this);
-        button.setText(value);
-        button.setOnClickListener(click);
-        page.addView(button);
-        return button;
     }
 
     private void message(String text) {

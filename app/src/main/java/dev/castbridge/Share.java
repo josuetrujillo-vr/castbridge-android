@@ -21,6 +21,8 @@ public class Share extends Service {
     static boolean mirroring;
     static Runnable changed;
     private Relay relay;
+    private static LiveStream stream;
+    static boolean ready() { return !live() || (stream != null && stream.playlist() != null); }
     private Playback playback;
     static boolean live() { return LiveStream.MIME.equals(mime); }
     static String mediaUrl() { return url + (live() ? "/live.m3u8" : "/media"); }
@@ -42,7 +44,7 @@ public class Share extends Service {
         try {
             mirroring = uri == null;
             foreground(mirroring);
-            String host = wifiHost();
+            String host = wifiHost(this);
             if (uri == null) {
                 mime = intent.getBooleanExtra("audio", false) ? LiveStream.MIME : "image/jpeg";
                 relay = new Relay(host, null, mime, 0);
@@ -68,8 +70,8 @@ public class Share extends Service {
         return START_NOT_STICKY;
     }
 
-    private String wifiHost() throws IOException {
-        ConnectivityManager cm = getSystemService(ConnectivityManager.class);
+    static String wifiHost(Context context) throws IOException {
+        ConnectivityManager cm = context.getSystemService(ConnectivityManager.class);
         Network network = cm.getActiveNetwork();
         NetworkCapabilities caps = cm.getNetworkCapabilities(network);
         LinkProperties link = cm.getLinkProperties(network);
@@ -105,7 +107,7 @@ public class Share extends Service {
         }, new Handler(getMainLooper()));
         if (live() && Build.VERSION.SDK_INT >= 29) {
             playback = new Playback();
-            target.live = new LiveStream();
+            stream = target.live = new LiveStream();
             playback.start(this, projection, target.live, () -> new Handler(getMainLooper()).post(() -> {
                 if (relay == target) {
                     Toast.makeText(this, "Falló el codificador. Prueba sin audio.", Toast.LENGTH_LONG).show();
@@ -145,6 +147,7 @@ public class Share extends Service {
     }
 
     @Override public void onDestroy() {
+        stream = null;
         url = null;
         mime = null;
         if (relay != null) relay.stop();
